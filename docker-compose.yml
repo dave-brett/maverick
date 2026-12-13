@@ -1,0 +1,31 @@
+name: maverick
+networks:
+  private:
+    driver: bridge
+
+services:
+  backend:
+    build: ./backend
+    container_name: maverick-backend
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+    networks:
+      - private
+
+  frontend:
+    build: ./frontend
+    container_name: maverick-frontend
+    restart: unless-stopped
+    environment:
+      - VITE_API_PROXY_TARGET=http://backend:8000
+    ports:
+      - 5280:5173
+    networks:
+      - private
+    depends_on:
+      backend:
+        condition: service_healthy
