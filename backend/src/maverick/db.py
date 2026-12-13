@@ -128,12 +128,24 @@ def _advance_due_date(current_due: date_type, interval: str) -> date_type:
 
 
 def apply_overdue_check(conn: sqlite3.Connection) -> None:
-    # Late = today > due_date (due_date is date-only; due_date == today is not yet Late).
     today = date_type.today().isoformat()
+    # Late = today > due_date (due_date is date-only; due_date == today is not yet Late).
     conn.execute(
         "UPDATE tasks SET status_id = ? WHERE status_id = ? AND due_date < ?",
         (STATUS_LATE, STATUS_TODO, today),
     )
+    # A completed recurring task stays Complete (visible, closed) through its due_date.
+    # Once that date has passed, roll it forward to the next occurrence and reopen it.
+    rows = conn.execute(
+        "SELECT id, due_date, recurrence_interval FROM tasks WHERE status_id = ? AND is_recurring = 1 AND due_date < ?",
+        (STATUS_COMPLETE, today),
+    ).fetchall()
+    for row in rows:
+        next_due = _advance_due_date(date_type.fromisoformat(row["due_date"]), row["recurrence_interval"])
+        conn.execute(
+            "UPDATE tasks SET due_date = ?, status_id = ? WHERE id = ?",
+            (next_due.isoformat(), STATUS_TODO, row["id"]),
+        )
     conn.commit()
 
 
@@ -217,12 +229,6 @@ def update_task(
         elif effective_interval is None:
             raise ValueError("recurrence_interval is required when is_recurring is true")
 
-        final_status = status
-        final_due = effective_due
-        if status == "Complete" and effective_is_recurring:
-            final_due = _advance_due_date(effective_due, effective_interval)
-            final_status = "Todo"
-
         fields, params = [], []
         if title is not None:
             fields.append("title = ?")
@@ -230,12 +236,12 @@ def update_task(
         if description is not None:
             fields.append("description = ?")
             params.append(description)
-        if due_date is not None or final_due != effective_due:
+        if due_date is not None:
             fields.append("due_date = ?")
-            params.append(final_due.isoformat())
-        if final_status is not None:
+            params.append(due_date.isoformat())
+        if status is not None:
             fields.append("status_id = ?")
-            params.append(STATUS_IDS[final_status])
+            params.append(STATUS_IDS[status])
         if is_recurring is not None:
             fields.append("is_recurring = ?")
             params.append(1 if effective_is_recurring else 0)

@@ -71,14 +71,16 @@ Status: **proposal**
     - violation: due_date must be >= today
     - status change:
       - Complete, non-recurring -> no further action
-      - Complete, recurring -> system advances due_date to the next occurrence (see advance rule below) and resets status to Todo. A recurring task never reaches a terminal Complete state; it just cycles forward.
+      - Complete, recurring -> stays Complete (shown as closed) for the remainder of its due_date, same as any completed task. It is NOT advanced at the moment of completion.
       - Todo -> due_date (existing or newly supplied) must satisfy >= today
-      - Late -> User must change status: Complete or Todo.  This is a nag to user to get this task done. (For a recurring task, choosing Complete advances it per the rule above instead of ending it.)
+      - Late -> User must change status: Complete or Todo.  This is a nag to user to get this task done.
       - Late is system-derived only (set by the overdue check below). Client cannot set status=Late directly via update; reject that request.
-    - **recurrence advance rule** (applied only when completing a task with is_recurring=true):
+    - **recurrence advance rule** (applied by the overdue check below, lazily — NOT at the moment a task is marked Complete):
+      - trigger: status=Complete AND is_recurring=true AND today > due_date (i.e. the completed occurrence's day has fully passed)
       1. weekly -> next due_date = current due_date + 7 days
       2. monthly -> next due_date = the 1st of the next calendar month after the current due_date
       3. quarterly -> next due_date = the 1st day of the next calendar quarter (Jan/Apr/Jul/Oct 1) after the current due_date
+      - when the advance rule fires, status resets to Todo at the same time due_date moves forward. A recurring task never reaches a terminal Complete state; it just cycles forward one day after each completed occurrence's due_date passes.
       - recurring tasks are not pre-generated into future rows ahead of time; there is always exactly one row per recurring task, holding only its next due_date. A due_date computed outside the demo's 5-day data window is expected and simply won't appear in "fetch by date" until it's due — same as any other task with a far-future due_date.
   - retrieve: fetch by date (answers: what is due today), fetch by id (get details of a task)
     - **rules for fetching a list**
@@ -87,11 +89,12 @@ Status: **proposal**
         a. Late status continues forward until status changes
         - **TODO**: confirm this flow with customer! 
     
-    - **check due_dates.** 
+    - **check due_dates.** Runs on every read (fetch by date or by id), before the rules above are applied.
       - Definition: Late = (today > due_date) e.g. due_date occured in the past. due_date is date-only, so this is a plain date comparison. Strict: due_date == today is not yet Late (avoids overlapping with the Todo-transition rule's >= today boundary).
-      - if task is past due. 
+      - if task is Todo and past due:
         1. update status to Late.
         2. apply rules for fetching a list above
+      - if task is Complete, is_recurring, and past due: apply the recurrence advance rule (Section 4, update) instead — due_date moves to the next occurrence and status resets to Todo.
   - DEFERRED: delete, this is a demo and database is reset at startup.
   - DEFFERED: email parsing to generate tasks. not enough time for demo.
   - DEFERRED: mobile app. notifications, capture personal interruptions (voice to task), today's todo list. not enough time for demo.
